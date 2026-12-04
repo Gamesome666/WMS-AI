@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "wms-warehouse": {
+      "command": "C:\\Users\\28321\\Desktop\\小白也要变大神\\LearningAI\\智能仓储WMS\\fastapi\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "C:\\Users\\28321\\Desktop\\小白也要变大神\\LearningAI\\智能仓储WMS\\fastapi",
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "NO_PROXY": "opencode.ai,127.0.0.1,localhost"
+      }
+    }
+  }
+}

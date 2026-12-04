@@ -1,0 +1,7 @@
+# GitNexus 索引排除（不影响 git，只影响 gitnexus analyze）
+# demos/ 是录屏与浏览器 profile 垃圾，共 57 MB / 244 文件，索引进来只会污染图谱
+demos/
+docs/*.png
+docs/*.jpg
+*.min.js
+package-lock.json

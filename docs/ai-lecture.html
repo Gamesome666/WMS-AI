@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 助手源码解剖台 · WMS Agent</title>
+<style>
+  :root{
+    --bg:#0a0e17; --bg2:#111826; --bg3:#182233; --line:#243044;
+    --ink:#e6edf7; --dim:#8b9bb4; --dim2:#5d6b82;
+    --cyan:#39d0d8; --amber:#f5b544; --green:#4ade80; --red:#f87171; --violet:#a78bfa;
+    --mono:"Cascadia Code","JetBrains Mono",Consolas,"Courier New",monospace;
+    --sans:-apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 20% -10%,#16233a 0%,var(--bg) 55%) fixed;
+    color:var(--ink);font-family:var(--sans);line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* ---------- 顶栏 ---------- */
+  header{
+    padding:26px 32px 20px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(57,208,216,.06),transparent);
+    position:relative;overflow:hidden;
+  }
+  header::after{
+    content:"";position:absolute;inset:0;
+    background-image:linear-gradient(rgba(57,208,216,.04) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(57,208,216,.04) 1px,transparent 1px);
+    background-size:34px 34px;pointer-events:none;mask-image:linear-gradient(180deg,#000,transparent);
+  }
+  h1{font-size:23px;font-weight:700;letter-spacing:.3px;position:relative;z-index:1}
+  h1 span{color:var(--cyan)}
+  .sub{color:var(--dim);font-size:13.5px;margin-top:7px;position:relative;z-index:1}
+  .sub code{color:var(--amber);font-family:var(--mono);font-size:12.5px}
+  .thesis{
+    margin-top:14px;padding:11px 15px;border-left:3px solid var(--cyan);
+    background:rgba(57,208,216,.07);border-radius:0 6px 6px 0;
+    font-size:13.5px;position:relative;z-index:1;
+  }
+  .thesis b{color:var(--cyan)}
+
+  /* ---------- 布局 ---------- */
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:0;align-items:start}
+  @media(max-width:1280px){.wrap{grid-template-columns:1fr}}
+
+  /* ---------- 左：流程图 ---------- */
+  .stage{padding:24px 26px 60px;position:relative}
+  .lane{margin-bottom:24px}
+  .lane-head{
+    display:flex;align-items:center;gap:10px;margin-bottom:11px;
+    font-size:11.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim2);
+  }
+  .lane-head::after{content:"";flex:1;height:1px;background:var(--line)}
+  .lane-head b{color:var(--dim);letter-spacing:.5px;font-size:12px;text-transform:none}
+
+  .row{display:flex;gap:11px;flex-wrap:wrap}
+  .node{
+    flex:1 1 200px;min-width:170px;
+    background:var(--bg2);border:1px solid var(--line);border-radius:9px;
+    padding:11px 13px;cursor:pointer;transition:.16s;position:relative;
+  }
+  .node:hover{border-color:var(--cyan);background:var(--bg3);transform:translateY(-2px)}
+  .node.on{
+    border-color:var(--cyan);background:linear-gradient(180deg,rgba(57,208,216,.14),var(--bg3));
+    box-shadow:0 0 0 1px rgba(57,208,216,.35),0 8px 24px -12px rgba(57,208,216,.5);
+  }
+  .node .tag{
+    font-family:var(--mono);font-size:10px;color:var(--dim2);
+    display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;
+  }
+  .node .tag i{font-style:normal;color:var(--amber)}
+  .node .nm{font-size:13px;font-weight:650;letter-spacing:.2px}
+  .node .ds{font-size:11.5px;color:var(--dim);margin-top:3px;line-height:1.5}
+  .node.hot{border-color:var(--amber)}
+  .node.hot .nm{color:var(--amber)}
+  .node.on.hot{box-shadow:0 0 0 1px rgba(245,181,68,.45),0 8px 24px -12px rgba(245,181,68,.55)}
+  .node.skill{border-color:#3a2f52}
+  .node.skill .nm{color:var(--violet)}
+
+  .arrow{
+    text-align:center;color:var(--dim2);font-size:13px;margin:5px 0;
+    font-family:var(--mono);letter-spacing:2px;user-select:none;
+  }
+  .arrow b{color:var(--cyan)}
+
+  .loopbox{
+    border:1px dashed var(--line);border-radius:11px;padding:13px;margin:9px 0;
+    background:rgba(57,208,216,.022);position:relative;
+  }
+  .loopbox .lb{
+    position:absolute;top:-9px;left:13px;background:var(--bg);padding:0 7px;
+    font-family:var(--mono);font-size:10.5px;color:var(--cyan);letter-spacing:.6px;
+  }
+
+  /* ---------- 右：详情面板 ---------- */
+  aside{
+    position:sticky;top:0;height:100vh;overflow-y:auto;
+    border-left:1px solid var(--line);background:rgba(10,14,23,.75);
+    backdrop-filter:blur(8px);
+  }
+  @media(max-width:1280px){aside{position:static;height:auto;border-left:none;border-top:1px solid var(--line)}}
+  .empty{padding:60px 26px;color:var(--dim2);font-size:13px;text-align:center;line-height:2}
+  .empty kbd{
+    font-family:var(--mono);font-size:11px;background:var(--bg3);border:1px solid var(--line);
+    padding:2px 7px;border-radius:4px;color:var(--cyan);
+  }
+  .detail{padding:22px 24px 70px}
+  .detail h2{font-size:16px;margin-bottom:4px;letter-spacing:.2px}
+  .detail .path{
+    font-family:var(--mono);font-size:11.5px;color:var(--amber);
+    background:rgba(245,181,68,.09);border:1px solid rgba(245,181,68,.2);
+    padding:3px 8px;border-radius:4px;display:inline-block;margin:7px 0 13px;
+  }
+  .detail h3{
+    font-size:11px;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim2);
+    margin:19px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--line);
+  }
+  .detail p{font-size:13px;color:#c5d2e4;margin-bottom:9px}
+  .detail ul{margin:0 0 10px 17px;font-size:13px;color:#c5d2e4}
+  .detail li{margin-bottom:5px}
+  .detail b{color:var(--cyan);font-weight:620}
+  .detail em{color:var(--amber);font-style:normal;font-family:var(--mono);font-size:12px}
+  .detail code{
+    font-family:var(--mono);font-size:12px;background:var(--bg3);
+    padding:1px 5px;border-radius:3px;color:var(--cyan);
+  }
+  pre{
+    background:#070a11;border:1px solid var(--line);border-radius:7px;
+    padding:12px 13px;overflow-x:auto;margin:9px 0 13px;position:relative;
+  }
+  pre code{
+    font-family:var(--mono);font-size:11.5px;line-height:1.72;color:#a9bad2;
+    background:none;padding:0;white-space:pre;
+  }
+  pre .c{color:#4d6180;font-style:italic}   /* 注释 */
+  pre .k{color:#c792ea}                      /* 关键字 */
+  pre .s{color:#a5e075}                      /* 字符串 */
+  pre .f{color:#61c8f0}                      /* 函数 */
+  pre .n{color:#f5b544}                      /* 数字/常量 */
+  pre .hl{background:rgba(245,181,68,.16);display:inline-block;width:100%}
+
+  .warn{
+    background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);
+    border-radius:7px;padding:10px 12px;font-size:12.5px;margin:11px 0;color:#f3b7b7;
+  }
+  .warn b{color:var(--red)}
+  .tip{
+    background:rgba(74,222,128,.07);border:1px solid rgba(74,222,128,.22);
+    border-radius:7px;padding:10px 12px;font-size:12.5px;margin:11px 0;color:#b7ebc9;
+  }
+  .tip b{color:var(--green)}
+
+  /* ---------- 底部日志 ---------- */
+  footer{border-top:1px solid var(--line);padding:30px 26px 70px;background:rgba(10,14,23,.5)}
+  footer h2{font-size:15px;margin-bottom:6px}
+  footer .lead{color:var(--dim);font-size:13px;margin-bottom:16px}
+  .log{
+    background:#070a11;border:1px solid var(--line);border-radius:8px;padding:15px 17px;
+    font-family:var(--mono);font-size:11.5px;line-height:1.85;color:#9fb0c8;
+    overflow-x:auto;white-space:pre;
+  }
+  .log .p{color:var(--cyan)}
+  .log .d{color:var(--amber)}
+  .log .ok{color:var(--green)}
+  .log .er{color:var(--red)}
+  .log .cm{color:#4d6180}
+  .callout{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:16px;
+  }
+  .callout div{
+    background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--amber);
+    border-radius:0 7px 7px 0;padding:11px 13px;font-size:12.5px;color:#c5d2e4;
+  }
+  .callout div b{color:var(--amber);display:block;margin-bottom:3px;font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI 助手源码解剖台 · <span>一句提问的 12 秒里发生了什么</span></h1>
+  <div class="sub">
+    全部代码来自 <code>fastapi/app/</code> · 点任意节点看真实源码、设计意图和踩过的坑
+  </div>
+  <div class="thesis">
+    <b>一句话内核：</b>AI 助手 = 一个会做选择题的循环 —— 把「问题 + 已查到的数据」丢给模型，
+    模型要么说「我要调工具」（就真去调，结果塞回上下文再来一轮），要么说「我说完了」（就结束）。
+    框架（LangGraph）只是给这个循环加管理：谁能调、调几次、出错怎么办、怎么让用户看见。
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- ================= 左：流程图 ================= -->
+  <div class="stage">
+
+    <div class="lane">
+      <div class="lane-head"><b>① 入口层 · HTTP 长连接</b></div>
+      <div class="row">
+        <div class="node" data-k="vue">
+          <div class="tag"><span>Vue 聊天页</span><i>client</i></div>
+          <div class="nm">POST /api/agent/chat</div>
+          <div class="ds">发起请求，收 SSE 帧渲染时间线</div>
+        </div>
+        <div class="node" data-k="chat">
+          <div class="tag"><span>chat.py</span><i>L44</i></div>
+          <div class="nm">_event_stream()</div>
+          <div class="ds">async generator，边 yield 边推给浏览器</div>
+        </div>
+        <div class="node" data-k="queue">
+          <div class="tag"><span>chat.py</span><i>L89</i></div>
+          <div class="nm">asyncio.Queue</div>
+          <div class="ds">深层 Agent 与 HTTP 层的解耦胶水</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lane">
+      <div class="lane-head"><b>② 准备层 · 记忆与观测</b></div>
+      <div class="row">
+        <div class="node" data-k="store">
+          <div class="tag"><span>sessions.py</span><i>L69</i></div>
+          <div class="nm">落库 + load_history</div>
+          <div class="ds">存提问 → 插空 assistant 行 → 取前 10 条历史</div>
+        </div>
+        <div class="node" data-k="timeline">
+          <div class="tag"><span>workers.py</span><i>L71</i></div>
+          <div class="nm">Timeline</div>
+          <div class="ds">begin/finish 各发一帧 + 写 ai_execution_step</div>
+        </div>
+        <div class="node" data-k="refs">
+          <div class="tag"><span>references.py</span><i>L297</i></div>
+          <div class="nm">ReferenceCollector</div>
+          <div class="ds">ContextVar 收集可跳转引用，白名单校验</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lane">
+      <div class="lane-head"><b>③ 编排层 · LangGraph 状态机</b></div>
+      <div class="row">
+        <div class="node hot" data-k="make">
+          <div class="tag"><span>supervisor.py</span><i>L171</i></div>
+          <div class="nm">_make_expert_tools()</div>
+          <div class="ds">★ 支点：把「专家」包装成「工具」</div>
+        </div>
+        <div class="node" data-k="graph">
+          <div class="tag"><span>supervisor.py</span><i>L314</i></div>
+          <div class="nm">_build_graph()</div>
+          <div class="ds">StateGraph：supervisor ⇄ experts</div>
+        </div>
+      </div>
+
+      <div class="loopbox">
+        <div class="lb">⟳ 调度循环 · max_expert_rounds=2</div>
+        <div class="row" style="margin-top:6px">
+          <div class="node" data-k="supnode">
+            <div class="tag"><span>L324</span><i>max_tokens=200</i></div>
+            <div class="nm">supervisor_node</div>
+            <div class="ds">LLM 决定派谁；不派就强制兜底</div>
+          </div>
+          <div class="node" data-k="force">
+            <div class="tag"><span>L64</span><i>防幻觉</i></div>
+            <div class="nm">_force_call()</div>
+            <div class="ds">该查库却没调 → 代码强行造 tool_calls</div>
+          </div>
+          <div class="node" data-k="expertnode">
+            <div class="tag"><span>L369</span><i>asyncio.gather</i></div>
+            <div class="nm">experts_node</div>
+            <div class="ds">同轮多专家并行，异常隔离</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lane">
+      <div class="lane-head"><b>④ 执行层 · 两层 LLM 内循环</b></div>
+      <div class="loopbox">
+        <div class="lb">⟳ 工人内循环 · max_tool_rounds=2</div>
+        <div class="row" style="margin-top:6px">
+          <div class="node hot" data-k="worker">
+            <div class="tag"><span>workers.py</span><i>L258</i></div>
+            <div class="nm">run_worker() ★核心</div>
+            <div class="ds">LLM ⟷ 工具，直到模型不再请求工具</div>
+          </div>
+          <div class="node" data-k="tool">
+            <div class="tag"><span>tools_stock.py</span><i>L42</i></div>
+            <div class="nm">@tool 函数</div>
+            <div class="ds">docstring 即 prompt，返回紧凑 JSON</div>
+          </div>
+          <div class="node" data-k="thread">
+            <div class="tag"><span>L317</span><i>关键</i></div>
+            <div class="nm">asyncio.to_thread</div>
+            <div class="ds">同步 SQLAlchemy 丢线程池，不卡事件循环</div>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="node skill" data-k="skill">
+          <div class="tag"><span>skills.py</span><i>L97</i></div>
+          <div class="nm">技能（0 次 LLM）</div>
+          <div class="ds">gather 并行调裸工具，几十毫秒出报表</div>
+        </div>
+        <div class="node" data-k="sql">
+          <div class="tag"><span>db.py</span><i>—</i></div>
+          <div class="nm">MySQL</div>
+          <div class="ds">wms_stock / wms_inbound_order …</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lane">
+      <div class="lane-head"><b>⑤ 出口层 · 汇总与流式</b></div>
+      <div class="row">
+        <div class="node" data-k="findings">
+          <div class="tag"><span>L437</span><i>2400 字硬顶</i></div>
+          <div class="nm">_findings_block()</div>
+          <div class="ds">专家结论压缩后再喂，控 token</div>
+        </div>
+        <div class="node" data-k="stream">
+          <div class="tag"><span>L543</span><i>第二次 LLM</i></div>
+          <div class="nm">_stream_answer()</div>
+          <div class="ds">astream 逐 token → delta 帧；三层兜底</div>
+        </div>
+        <div class="node" data-k="done">
+          <div class="tag"><span>chat.py</span><i>L152</i></div>
+          <div class="nm">done 帧</div>
+          <div class="ds">落答案/统计/引用 → 关流</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ================= 右：详情 ================= -->
+  <aside id="panel">
+    <div class="empty">
+      ← 点左边的任意节点<br><br>
+      每个节点会展开：<br>
+      它负责什么 · 为什么这样写 · 真实代码 · 踩过的坑<br><br>
+      <kbd>建议顺序</kbd><br>worker → make → supnode → graph → stream
+    </div>
+  </aside>
+</div>
+
+<!-- ================= 底部：真实运行日志 ================= -->
+<footer>
+  <h2>附：一次真实运行（learning/mini_agent.py 实录）</h2>
+  <div class="lead">这是砍掉数据库与框架后的 200 行版本，跑真实网关的输出。看它怎么"两专家并行 + 结论打架 + 模型自己发现矛盾"。</div>
+  <div class="log"><span class="p">🧑 用户：</span>中央仓的充电器还有多少库存？可用量够不够？
+
+<span class="cm">[1/3] 主管规划…</span>
+   → 决定分派 <span class="d">2</span> 位专家：['stock_expert', 'alert_expert']
+
+<span class="cm">[2/3] 专家执行…（并行）</span>
+   ▸ 分派给【库存查询专家】task='查询中央仓「充电器」的实时库存：在库量、冻结量、可用量'
+   ▸ 分派给【预警分析专家】task=''
+      🔧 调用 <span class="d">query_stock</span>({"keyword": "充电器", "warehouse": "中央仓"})
+         ← {"count": 1, "sumAvailable": <span class="ok">40</span>, "items": [...]}
+      🔧 调用 <span class="d">suggest_replenishment</span>({})
+         ← {"count": 2, "warehouse": "全部", "totalSuggestQty": 122, ...}
+
+<span class="cm">[3/3] 汇总生成回答…</span>
+──────────────────────────────────────────────
+## 结论
+中央仓的充电器库存不足：可用量仅 <span class="ok">40</span>，低于安全库存线 100，缺口 <span class="er">60</span>。
+## 关键数据
+| 在库量 | 冻结量 | 可用量 | 安全线 | 缺口 |
+|   40   |   0    |   40   |  100  |  60  |
+注：专家2报告的"可用 50、建议补 50"是把<span class="d">全部仓库汇总</span>后得到的结果，
+    统计范围与中央仓不同；中央仓请以专家1的 <span class="ok">40</span> 为准。
+
+<span class="cm">📊 统计：协同 2 位专家 · 2 次工具调用</span></div>
+
+  <div class="callout">
+    <div><b>现象 1 · 专家给了两个不同的数（40 vs 50）</b>
+      因为 <code>suggest_replenishment</code> 少了 warehouse 参数，把所有仓库加总了。
+      汇总模型没瞎编，而是<b>自己发现矛盾并解释了口径差异</b>。这就是"多专家"最真实的样子。</div>
+    <div><b>现象 2 · alert_expert 的 task 是空字符串</b>
+      模型漏填参数是常态。专家照样跑起来了 —— 因为它的提示词里没依赖 task。
+      <b>设计上要假设模型会漏参数。</b></div>
+    <div><b>现象 3 · 有时主管一个工具都不调</b>
+      同样的问法，实测 3 次里有 1 次模型直接开始"凭记忆回答"。
+      所以必须有 <code>_force_call</code> 这种<b>代码级兜底</b>，不能只靠提示词。</div>
+  </div>
+</footer>
+
+<script>
+const NODES = {
+  vue:{t:"Vue 聊天页 · 发起 SSE 请求",p:"vue/src/views/agent/Chat.vue（前端）",body:`
+    <p>前端只做三件事：<b>发 POST</b>、<b>读 SSE 帧</b>、<b>按帧更新 UI</b>。它完全不知道后端有几个 Agent。</p>
+    <h3>它收到的四种帧</h3>
+    <ul>
+      <li><code>start</code> — 会话/消息 ID 回来了，可以渲染占位气泡</li>
+      <li><code>step</code> — 同一步骤会有两次（running 灰、success 绿+耗时），靠 stepNo 更新同一行</li>
+      <li><code>delta</code> — 一个 token 一帧，追加到气泡里 = 打字机</li>
+      <li><code>references</code> / <code>done</code> — 可点实体 + 收尾统计</li>
+    </ul>
+    <div class="tip"><b>关键认知：</b>"打字机效果"不是前端动画，是后端真的一个 token 推一个 HTTP chunk。前端只是 <code>text += chunk</code>。</div>`},
+
+  chat:{t:"chat.py · _event_stream（SSE 生产者）",p:"fastapi/app/routers/chat.py:44-221",body:`
+    <p>整个后端对外的唯一入口。它是个 <b>async generator</b>：<code>yield</code> 一个字符串，FastAPI 就推一段给浏览器。</p>
+    <h3>一帧 SSE 长这样</h3>
+    <pre><code><span class="k">def</span> <span class="f">sse</span>(event: str, data: dict) -> str:
+    payload = json.dumps(data, ensure_ascii=<span class="n">False</span>, default=str)
+    <span class="k">return</span> <span class="s">f"event: {event}\\ndata: {payload}\\n\\n"</span>
+    <span class="c">#                    ↑ 空行结尾是协议硬要求，少一个浏览器就不认</span></code></pre>
+    <h3>为什么用 SSE 不用 WebSocket</h3>
+    <ul>
+      <li>只要"服务端→浏览器"单向，SSE 够用</li>
+      <li>普通 HTTP，穿任何代理/网关都不用额外配置</li>
+      <li>不用处理心跳协议、重连状态机</li>
+    </ul>
+    <h3>响应头也有讲究</h3>
+    <pre><code>SSE_HEADERS = {
+    <span class="s">"Cache-Control"</span>: <span class="s">"no-cache, no-transform"</span>,  <span class="c"># 别缓存，别改</span>
+    <span class="s">"Connection"</span>: <span class="s">"keep-alive"</span>,
+    <span class="s">"X-Accel-Buffering"</span>: <span class="s">"no"</span>,             <span class="c"># ★ 关掉 nginx 缓冲</span>
+}</code></pre>
+    <div class="warn"><b>坑：</b>少了 <code>X-Accel-Buffering: no</code>，nginx 会把你的 token 全攒起来，等回答生成完一次性吐出去 —— 表现为"流式失效，答案突然蹦出来"。</div>`},
+
+  queue:{t:"asyncio.Queue · 解耦胶水（最易看漏）",p:"fastapi/app/routers/chat.py:89-92, 132-150",body:`
+    <p>深层的 Agent 代码到处想往外发消息（时间线、token），但它<b>不该知道 HTTP 的存在</b>。</p>
+    <pre><code><span class="c"># 深层只管往队列丢</span>
+<span class="k">async def</span> <span class="f">emit</span>(event: str, data: dict) -> <span class="k">None</span>:
+    <span class="k">await</span> queue.put((event, data))
+
+<span class="c"># 最外层只管从队列取，变成 SSE 帧</span>
+<span class="k">while</span> <span class="n">True</span>:
+    kind, data = <span class="k">await</span> queue.get()
+    <span class="k">if</span> kind == <span class="s">"step"</span>:  <span class="k">yield</span> sse(<span class="s">"step"</span>, data)
+    <span class="k">if</span> kind == <span class="s">"delta"</span>: <span class="k">yield</span> sse(<span class="s">"delta"</span>, data)</code></pre>
+    <h3>三个后台任务并行跑</h3>
+    <ul>
+      <li><code>runner()</code> — 跑整个 Agent</li>
+      <li><code>keepalive()</code> — 每秒塞一个 <code>__tick__</code>，既防代理超时又探活</li>
+      <li>主协程 — 只做「取队列 → 发帧 → 检查是否断连」</li>
+    </ul>
+    <div class="tip"><b>收益：</b>想换 WebSocket？只改最外层 while 循环的 <code>yield</code>，深层的 emit 一行不动。这就是解耦的价值。</div>
+    <div class="warn"><b>中断是怎么实现的：</b>不是某个 cancel API。是 <code>keepalive</code> 每秒让主协程有机会执行 <code>await request.is_disconnected()</code>（L137）。用户点停止 → 连接断 → 下一个 tick 发现 → 收尾。</div>`},
+
+  store:{t:"记忆：先插空消息，再慢慢填",p:"fastapi/app/routers/chat.py:57-73",body:`
+    <p>五件事的顺序不能乱，每件都是下一件的前提。</p>
+    <pre><code>session = store.get_session(payload.sessionId) <span class="k">if</span> payload.sessionId <span class="k">else</span> <span class="n">None</span>
+<span class="k">if</span> session <span class="k">is</span> <span class="n">None</span>:
+    created = store.create_session_row(payload.userId, payload.username, question[:<span class="n">24</span>])
+user_message_id = store.add_message(session_id, payload.userId, <span class="s">"user"</span>, question, status=<span class="n">1</span>)
+assistant_id    = store.add_message(session_id, payload.userId, <span class="s">"assistant"</span>, <span class="s">""</span>, status=<span class="n">2</span>)
+run_id          = store.create_run(session_id, payload.userId, question)
+history_rows    = store.load_history(session_id, user_message_id, limit=<span class="n">10</span>)</code></pre>
+    <h3>为什么 assistant 要"先插空的"</h3>
+    <ul>
+      <li>后面所有步骤行（<code>ai_execution_step</code>）都要挂 <code>message_id</code>，必须先有 ID</li>
+      <li>页面刷新时，这条空记录就是"正在生成"的占位</li>
+      <li>流式场景的通则：<b>内容还没写完，就得先有主键</b></li>
+    </ul>
+    <h3>load_history 的两个边界</h3>
+    <ul>
+      <li><code>limit=10</code> — 只喂最近 10 条，防上下文爆炸</li>
+      <li><code>user_message_id</code> 之前的 — 别把本轮问题重复塞进去（否则模型看到两次同一个问题）</li>
+    </ul>
+    <div class="tip"><b>记忆的物理形态：</b>不在模型里，在 MySQL 里。每轮都 <code>load → 转成 HumanMessage/AIMessage → 拼进 messages</code>。所谓"多轮对话"就是每次重新拼一遍。</div>`},
+
+  timeline:{t:"Timeline · 可观测性的基本功",p:"fastapi/app/agent/workers.py:71-201",body:`
+    <p>用户看到的"步骤时间线"，背后是 <b>begin/finish 成对调用</b>：各发一帧 + 各写一次库。</p>
+    <pre><code><span class="k">async def</span> <span class="f">begin</span>(self, step_type, ...) -> StepHandle:
+    step_no = next(self._counter)        <span class="c"># ★ 并发安全发号</span>
+    step_id = <span class="k">await</span> asyncio.to_thread(_insert_step, params)   <span class="c"># 先 INSERT</span>
+    <span class="k">await</span> self._emit(<span class="s">"step"</span>, {..., <span class="s">"status"</span>: <span class="s">"running"</span>})  <span class="c"># 灰行</span>
+    <span class="k">return</span> StepHandle(...)
+
+<span class="k">async def</span> <span class="f">finish</span>(self, handle, *, status=<span class="s">"success"</span>, duration_ms=<span class="n">0</span>, ...):
+    <span class="k">await</span> asyncio.to_thread(_update_step, params)              <span class="c"># 再 UPDATE</span>
+    <span class="k">await</span> self._emit(<span class="s">"step"</span>, {..., <span class="s">"status"</span>: status, <span class="s">"durationMs"</span>: duration_ms})</code></pre>
+    <h3>三个设计点</h3>
+    <ul>
+      <li><b>itertools.count 发号</b>：两个专家同时 begin 不会撞号。因为 <code>next()</code> 在 CPython 里原子，且这行没有 <code>await</code> 让出控制权。</li>
+      <li><b>先 INSERT 再 UPDATE</b>：进程崩了也能看到"跑到哪一步炸的"。等结束才 INSERT 就全丢了。</li>
+      <li><b>落库失败不阻断</b>：<code>try/except</code> 包住，DB 挂了对话照样进行（只是没了回放）。旁路不能影响主流程。</li>
+    </ul>
+    <div class="tip"><b>前端渲染逻辑：</b>同一个 <code>stepNo</code> 收到两次帧 → 更新那一行，不是新增。所以时间线是"先灰，后变绿 + 耗时"。</div>`},
+
+  refs:{t:"ReferenceCollector · ContextVar 的漂亮用法",p:"fastapi/app/agent/references.py:297-320",body:`
+    <p><b>问题：</b>42 个工具怎么知道"这一轮的引用收集器"在哪？总不能每个工具都加个 collector 参数 —— 那会污染所有签名，模型还会看到奇怪的参数。</p>
+    <p><b>解法：</b>上下文变量（ContextVar）。工具只管 <code>refs.capture(result)</code>，完全不知道谁在收。</p>
+    <pre><code>_ACTIVE: ContextVar[ReferenceCollector | <span class="n">None</span>] = ContextVar(<span class="s">"wms_agent_references"</span>, default=<span class="n">None</span>)
+
+<span class="k">def</span> <span class="f">activate</span>(collector) -> Token:   <span class="c"># chat.py 一轮开始时</span>
+    <span class="k">return</span> _ACTIVE.set(collector)
+
+<span class="k">def</span> <span class="f">capture</span>(payload, limit=<span class="n">4</span>) -> <span class="n">None</span>:        <span class="c"># 工具执行完顺手登记</span>
+    collector = _ACTIVE.get()
+    <span class="k">if</span> collector <span class="k">is</span> <span class="n">None</span>:
+        <span class="k">return</span>                                <span class="c"># 没激活 = 空操作</span>
+    collector.add_from_payload(payload, limit)</code></pre>
+    <h3>为什么不是全局变量</h3>
+    <p>多个用户同时对话 → 每个请求是独立的 asyncio Task → <b>每个 Task 有自己的 ContextVar 副本</b>。全局变量会串号，ContextVar 不会。它是 asyncio 时代替代 <code>threading.local</code> 的正确工具。</p>
+    <h3>引用必须过白名单（安全）</h3>
+    <pre><code>ALLOWED_PATHS = (<span class="s">"/base/goods"</span>, <span class="s">"/stock/list"</span>, <span class="s">"/order/inbound"</span>, ...)
+
+<span class="k">def</span> <span class="f">normalize</span>(raw):
+    <span class="k">if</span> path <span class="k">not in</span> ALLOWED_PATHS: <span class="k">return</span> <span class="n">None</span>   <span class="c"># 路径白名单</span>
+    <span class="k">if</span> key <span class="k">not in</span> ALLOWED_QUERY_KEYS: <span class="k">continue</span>  <span class="c"># 参数名白名单</span>
+    <span class="k">if</span> key == <span class="s">"tab"</span> <span class="k">and</span> text <span class="k">not in</span> ALLOWED_TABS: <span class="k">continue</span>  <span class="c"># 值域白名单</span></code></pre>
+    <div class="warn"><b>为什么这么严：</b>引用是前端 <code>router.push()</code> 的目标。模型要是编出 <code>/../../etc/passwd</code> 或 <code>/admin/delete</code>，就是真漏洞。<b>模型输出流到有副作用的地方，必须校验。</b></div>`},
+
+  make:{t:"★ 支点：把「专家」包装成「工具」",p:"fastapi/app/agent/supervisor.py:171-306",body:`
+    <p>主管怎么"派活给专家"？三种做法：</p>
+    <ul>
+      <li>❌ 写 if/else 硬编码路由 —— 太死</li>
+      <li>⚠️ 主管输出 JSON，代码解析 —— 可行但要写解析器</li>
+      <li>✅ <b>把专家包装成一个 LangChain Tool</b> —— 模型本来就会"调工具"</li>
+    </ul>
+    <p>于是"找人办事"伪装成了一次普通的工具调用。模型输出 <code>tool_calls=[{name:"stock_agent", args:{task:"查充电器库存"}}]</code>，框架全帮你处理。</p>
+    <h3>核心工厂函数</h3>
+    <pre><code><span class="k">def</span> <span class="f">_factory</span>(key, label):
+    <span class="k">async def</span> _run(task: str = <span class="s">""</span>) -> str:
+        <span class="c"># ① 模型漏填 task → 回落到原问题，避免整轮空转</span>
+        task = (task <span class="k">or</span> <span class="s">""</span>).strip() <span class="k">or</span> stats.get(<span class="s">"question"</span>) <span class="k">or</span> <span class="s">"请按业务常识处理"</span>
+
+        <span class="c"># ② 本轮已派过 → 复读缓存，不重跑（幂等）</span>
+        cached = cache.get(key)
+        <span class="k">if</span> cached <span class="k">is not None</span>: <span class="k">return</span> <span class="s">f"（复用本轮结论）\\n{cached}"</span>
+
+        <span class="c"># ③ 时间线打点：开始</span>
+        handle = <span class="k">await</span> timeline.begin(<span class="s">"delegate"</span>, ...)
+        <span class="k">try</span>:
+            result = <span class="k">await</span> run_worker(key, task, timeline, WORKER_TOOLSETS[key])  <span class="c"># ★ 真干活</span>
+            cache[key] = result.content
+        <span class="k">except</span> Exception <span class="k">as</span> exc:
+            content = <span class="s">f"专家执行失败：{exc}"</span>   <span class="c"># 异常变成可被推理的信息</span>
+        <span class="c"># ④ 时间线打点：结束（带耗时）</span>
+        <span class="k">await</span> timeline.finish(handle, duration_ms=duration)
+        <span class="k">return</span> content
+    <span class="k">return</span> _run</code></pre>
+    <h3>注册的那一步才是魔法</h3>
+    <pre><code>StructuredTool.from_function(
+    coroutine=_factory(key, label),        <span class="c"># 异步实现</span>
+    name=key,                              <span class="c"># 模型看到的函数名</span>
+    description=EXPERT_DESCRIPTIONS[key],  <span class="c"># ★ 这就是路由的提示词</span>
+    args_schema=ExpertTaskArgs,            <span class="c"># 参数结构</span>
+)</code></pre>
+    <h3>专家描述的三段式模板（照抄可用）</h3>
+    <pre><code><span class="s">"库存查询专家：查实时库存、可用量（quantity-frozen_qty）、批次、库位、库存流水。"</span>
+  <span class="c">← ① 我是谁 + 我有什么数据</span>
+<span class="s">"适合回答「某商品还有多少货」「某个仓库/库位的库存情况」。"</span>
+  <span class="c">← ② 什么问法该找我（直接写用户原话）</span>
+<span class="s">"参数 task 用中文写清要查什么，例如「查中央仓(warehouse_id=1)所有充电器类商品的库存」"</span>
+  <span class="c">← ③ 参数怎么填 + 一个例子</span></code></pre>
+    <div class="tip"><b>为什么专家参数只有一个字段：</b>参数越简单，模型越不会填错。复杂参数解析交给专家自己（它有自己的工具）。这叫<b>边界窄化</b>。</div>`},
+
+  graph:{t:"LangGraph 那张图：两个节点 + 一条回边",p:"fastapi/app/agent/supervisor.py:309-418",body:`
+    <pre><code><span class="k">class</span> <span class="f">_State</span>(TypedDict, total=<span class="n">False</span>):
+    messages: Annotated[list, add_messages]   <span class="c"># ★ 只增不减（累加器）</span>
+    rounds: int                               <span class="c"># 普通字段，后写覆盖</span>
+
+graph = StateGraph(_State)
+graph.add_node(<span class="s">"supervisor"</span>, supervisor_node)
+graph.add_node(<span class="s">"experts"</span>, experts_node)
+graph.set_entry_point(<span class="s">"supervisor"</span>)
+graph.add_conditional_edges(<span class="s">"supervisor"</span>, route, {<span class="s">"experts"</span>: <span class="s">"experts"</span>, END: END})
+graph.add_edge(<span class="s">"experts"</span>, <span class="s">"supervisor"</span>)   <span class="c"># ★ 干完必回主管</span>
+<span class="k">return</span> graph.compile()</code></pre>
+    <h3>路由条件只有一个</h3>
+    <pre><code><span class="k">def</span> <span class="f">route</span>(state):
+    last = state[<span class="s">"messages"</span>][-<span class="n">1</span>]
+    <span class="k">if</span> isinstance(last, AIMessage) <span class="k">and</span> last.tool_calls:
+        <span class="k">return</span> <span class="s">"experts"</span>    <span class="c"># 还有活要干</span>
+    <span class="k">return</span> END               <span class="c"># 模型说完了</span></code></pre>
+    <p>画出来：</p>
+    <pre><code>        ┌──────────────────────────┐
+        ▼                          │
+  ┌────────────┐  tool_calls  ┌──────────┐
+  │ supervisor │ ───────────► │ experts  │
+  └────────────┘              └──────────┘
+        │                          │
+        │ 无 tool_calls            │ 干完必回
+        ▼                          │
+       END ◄───────────────────────┘</code></pre>
+    <div class="tip"><b>记忆口诀：</b><code>Annotated[..., add_messages]</code> = 只增不减；其余字段 = 后写覆盖。</div>
+    <div class="warn"><b>图本身不限循环次数</b>，靠 <code>supervisor_node</code> 里的 <code>rounds</code> 预算自己刹车，外加 <code>recursion_limit=40</code> 兜底。</div>`},
+
+  supnode:{t:"supervisor_node · 一次「派活」决策",p:"fastapi/app/agent/supervisor.py:324-352",body:`
+    <pre><code><span class="k">async def</span> <span class="f">supervisor_node</span>(state):
+    rounds = state.get(<span class="s">"rounds"</span>, <span class="n">0</span>)
+
+    <span class="c"># ① 预算用尽 → 不再问 LLM，直接进汇总（省 5~7 秒）</span>
+    <span class="k">if</span> rounds >= dispatch_rounds:
+        <span class="k">return</span> {<span class="s">"rounds"</span>: rounds, <span class="s">"messages"</span>: [AIMessage(content=<span class="s">"（进入汇总）"</span>)]}
+
+    <span class="c"># ② 把专家当工具绑给模型</span>
+    llm = get_llm(max_tokens=PLANNER_MAX_TOKENS).bind_tools(expert_tools)
+    ai = <span class="k">await</span> llm.ainvoke(state[<span class="s">"messages"</span>])
+    calls = ai.tool_calls <span class="k">or</span> []
+
+    <span class="c"># ③ 兜底：该查库却没调 → 代码强行派单</span>
+    <span class="k">if</span> rounds == <span class="n">0</span> <span class="k">and not</span> calls:
+        forced = _force_call(state)
+        <span class="k">if</span> forced: ai = AIMessage(content=<span class="s">""</span>, tool_calls=[forced])
+
+    <span class="k">return</span> {<span class="s">"rounds"</span>: rounds + <span class="n">1</span>, <span class="s">"messages"</span>: [ai]}</code></pre>
+    <h3>三个关键决策</h3>
+    <ul>
+      <li><b>预算是硬编码的</b>：<code>dispatch_rounds = max(1, max_expert_rounds - 1)</code>。配置 2 → 只跑 1 轮真实分派。注释写着"省 5~7s"——<b>拿"可能漏查一个角度"换"用户少等 7 秒"</b>的产品决策。</li>
+      <li><b><code>PLANNER_MAX_TOKENS = 200</code></b>：主管只需要输出"派谁 + 一句 task"。限制输出长度 = 直接压时延。调度 agent 的 token 预算应远小于回答 agent。</li>
+      <li><b>兜底在 LLM 之后</b>：先让模型自由判断，发现它"该调没调"才强制。既保留理解力，又有代码的死板保证。</li>
+    </ul>
+    <div class="tip"><b>可调参数：</b><code>config.py</code> 里 <code>max_expert_rounds=2</code>。改成 3 → 能多查一轮，但慢 5~7s。这是你能拧的最重要的一个旋钮。</div>`},
+
+  force:{t:"_force_call · 防幻觉第一道防线",p:"fastapi/app/agent/supervisor.py:64-96",body:`
+    <p>模型会偷懒："好的，中央仓的充电器大概还有几十件……" —— 它根本没查库。<b>提示词说了也没用，得用代码。</b></p>
+    <pre><code><span class="k">def</span> <span class="f">_force_call</span>(state):
+    q = _last_question(state)
+    <span class="k">if not</span> any(h <span class="k">in</span> q <span class="k">for</span> h <span class="k">in</span> _DATA_HINTS):      <span class="c"># 没数据词 → 放行</span>
+        <span class="k">return</span> <span class="n">None</span>
+    <span class="k">if</span> any(h <span class="k">in</span> q <span class="k">for</span> h <span class="k">in</span> _CONCEPT_HINTS) <span class="k">and not</span> any(...):
+        <span class="k">return</span> <span class="n">None</span>                                  <span class="c"># 纯概念题 → 放行</span>
+
+    <span class="c"># 报告类 → 技能（最快）</span>
+    <span class="k">if</span> any(h <span class="k">in</span> q <span class="k">for</span> h <span class="k">in</span> (<span class="s">"体检"</span>, <span class="s">"健康"</span>, <span class="s">"报告"</span>)):
+        <span class="k">return</span> {<span class="s">"name"</span>: <span class="s">"skill_stock_health_report"</span>, <span class="s">"args"</span>: {}}</code></pre>
+    <h3>判断链</h3>
+    <pre><code>第一轮 + 模型没调工具
+      ↓
+有数据词吗？        没有 → 放行（可能是闲聊）
+      ↓ 有
+是纯概念问法吗？    是   → 放行（"什么是安全库存"）
+      ↓ 不是
+命中哪个技能/专家？      → 强行造 tool_calls，绕开模型</code></pre>
+    <div class="tip"><b>为什么比提示词强：</b>提示词是"请求模型遵守"，模型可以不遵守。<code>_force_call</code> 是"代码直接改它的输出"。<b>确定性 > 说服力。</b></div>
+    <div class="warn"><b>做这活的踩坑记录：</b>触发词要用"互不包含"的词。我们实测把「不够」当成预警专家触发词，结果「够不够」里真的含有子串「不够」——"查库存够不够"被派给了预警专家。所以判断要按"最具体的先判"排序。</div>`},
+
+  expertnode:{t:"experts_node · 并行执行 + 异常隔离",p:"fastapi/app/agent/supervisor.py:369-404",body:`
+    <pre><code><span class="k">async def</span> <span class="f">experts_node</span>(state):
+    calls = state[<span class="s">"messages"</span>][-<span class="n">1</span>].tool_calls <span class="k">or</span> []
+    <span class="k">if not</span> calls: <span class="k">return</span> {<span class="s">"messages"</span>: []}
+
+    <span class="c"># ★ 同一轮的多个专家并行跑；return_exceptions 保证单个失败不拖垮整轮</span>
+    results = <span class="k">await</span> asyncio.gather(
+        *[_run_expert(c) <span class="k">for</span> c <span class="k">in</span> calls], return_exceptions=<span class="n">True</span>)
+
+    out = []
+    <span class="k">for</span> call, res <span class="k">in</span> zip(calls, results):
+        <span class="k">if</span> isinstance(res, BaseException):
+            <span class="c"># 异常也变成一条 ToolMessage + 一条红色时间线</span>
+            out.append(ToolMessage(content=<span class="s">f"专家执行异常：{res}"</span>, tool_call_id=...))
+        <span class="k">else</span>:
+            out.append(res)
+    <span class="k">return</span> {<span class="s">"messages"</span>: out}</code></pre>
+    <h3>三个必须理解的点</h3>
+    <ul>
+      <li><b><code>asyncio.gather</code></b>：主管同轮派了库存专家 + 预警专家 → 同时跑。总耗时 ≈ 慢的那个，不是相加。这就是界面上"双专家并行分派"。</li>
+      <li><b><code>return_exceptions=True</code></b>：一个专家炸了，另一个照常返回。</li>
+      <li><b><code>tool_call_id</code> 必须对应</b>：LangChain 靠这个 ID 把"结果"配给"调用"。配错了模型会认为工具没返回，可能反复重试。</li>
+    </ul>
+    <div class="tip"><b>并行的边界：</b>并行的只有"同一轮派出的多个专家"。主管第 1 轮和第 2 轮之间是串行的 —— 因为第 2 轮要基于第 1 轮的结果做决策。</div>`},
+
+  worker:{t:"★ run_worker · 整个系统的灵魂",p:"fastapi/app/agent/workers.py:258-353",body:`
+    <p><b>如果你只读一段代码，就读这段。</b>这是"Agent"和"Chatbot"的分界线。</p>
+    <pre><code><span class="k">async def</span> <span class="f">run_worker</span>(agent_key, task, timeline, tools) -> WorkerResult:
+    llm = get_llm(temperature=<span class="n">0.1</span>, max_tokens=<span class="n">450</span>).bind_tools(tools)
+    messages = [
+        SystemMessage(content=worker_prompt(agent_key)),   <span class="c"># 人设 + 效率约束</span>
+        HumanMessage(content=task),                        <span class="c"># 主管给的任务</span>
+    ]
+
+    <span class="k">for</span> _round <span class="k">in</span> range(max(<span class="n">1</span>, settings.max_tool_rounds)):
+        ai = <span class="k">await</span> llm.ainvoke(messages)
+        calls = ai.tool_calls <span class="k">or</span> []
+
+        <span class="k">if not</span> calls:                              <span class="c"># 模型不再要工具</span>
+            <span class="k">if</span> calls_done == <span class="n">0</span> <span class="k">and</span> _round == <span class="n">0</span> <span class="k">and not</span> text:
+                messages.append(HumanMessage(<span class="s">"你必须先调用工具…"</span>))   <span class="c"># 踢一脚</span>
+                <span class="k">continue</span>
+            <span class="k">return</span> WorkerResult(content=text, ...)  <span class="c"># 收工</span>
+
+        messages.append(ai)                        <span class="c"># ★ 把"要调工具"放回上下文</span>
+        <span class="k">for</span> call <span class="k">in</span> calls:
+            result = <span class="k">await</span> asyncio.to_thread(tool.invoke, args)   <span class="c"># ★ 丢线程池</span>
+            timeline.finish(handle, summary=summarize_tool_result(...), duration_ms=...)
+            messages.append(ToolMessage(content=result, tool_call_id=call[<span class="s">"id"</span>]))  <span class="c"># ★ 燃料</span>
+
+    <span class="c"># 轮次用尽：摘掉 tools 再问一次，强制产出文字</span>
+    ai = <span class="k">await</span> get_llm(...).ainvoke(messages)    <span class="c"># 注意：没 bind_tools</span>
+    <span class="k">return</span> WorkerResult(content=ai.content, ...)</code></pre>
+    <h3>四个必须理解的细节</h3>
+    <ul>
+      <li><b>temperature=0.1 / max_tokens=450</b>：专家要"照章办事"，不要发挥。这两个数字直接决定响应速度。</li>
+      <li><b>"踢一脚"那段</b>：模型有时"礼貌性空回答"（"好的我这就查"然后啥也不干）。三个条件同时成立才踢：没调过工具 + 第一轮 + 一个字都没输出。</li>
+      <li><b><code>asyncio.to_thread</code></b>：工具是同步 SQLAlchemy，直接调会阻塞整个事件循环，其他专家的时间线帧全卡住。<b>同步代码异步跑</b>是 FastAPI + 同步 ORM 的标准解法。</li>
+      <li><b>轮次用尽后不再 bind_tools</b>：模型此刻没有工具可调，只能输出文字。这是保证"一定有答案"的最后一招。</li>
+    </ul>
+    <div class="tip"><b>Agent 有记忆的物理形态：</b>不是数据库，是<b>不断增长的 messages 列表</b>。每轮多两条：<code>AIMessage(带 tool_calls)</code> + <code>ToolMessage(结果)</code>。下一轮模型看到这些，就知道"我上次要了这个数，现在拿到了"。</div>`},
+
+  tool:{t:"@tool · docstring 就是 prompt",p:"fastapi/app/agent/tools_stock.py:42-119",body:`
+    <pre><code><span class="n">@tool</span>
+<span class="k">def</span> <span class="f">query_stock</span>(
+    keyword: str = <span class="s">""</span>,
+    warehouse_id: int | <span class="n">None</span> = <span class="n">None</span>,
+    only_available: bool = <span class="n">False</span>,
+    limit: int = <span class="n">20</span>,
+) -> str:
+    <span class="s">"""查询实时库存（库位级），返回库位、批次、在库量、冻结量与可用量。
+
+    参数：
+    - keyword: 模糊关键词，可匹配商品编码/商品名称/库位编码/批次号；留空表示不过滤。
+    - warehouse_id: 仓库ID（1=中央仓，2=华东分仓）；留空表示全部仓库。
+    - limit: 返回条数，1-50。
+
+    返回 JSON：count 总条数、items 明细数组、sumAvailable 可用量合计。
+    """</span>
+    ...</code></pre>
+    <p><code>@tool</code> 读<b>函数签名</b>（类型注解 → JSON Schema）和 <b>docstring</b>（→ 工具描述），自动生成模型能看懂的 tool definition。</p>
+    <h3>四条硬规矩</h3>
+    <ul>
+      <li><b>docstring 是给模型看的</b>，不是给人看的。写"查询库存"太短，模型不知道能按啥查。</li>
+      <li><b>参数必须带类型注解和默认值</b>，决定 schema 的 <code>type</code> 和 <code>required</code>。</li>
+      <li><b>返回必须是字符串</b>（本项目用紧凑 JSON）。返回 dict 会被转成 Python repr，模型难解析。</li>
+      <li><b>错误也返回结构化 JSON</b>（<code>{"ok":false,"message":"..."}</code>），不抛异常。这样模型能读懂"为什么失败"并决定下一步。</li>
+    </ul>
+    <h3>返回值里的三个特殊字段</h3>
+    <pre><code>payload = {
+    <span class="s">"count"</span>: len(items),                    <span class="c"># ← 汇总标量：模型常只需要"总共多少"</span>
+    <span class="s">"sumAvailable"</span>: round(...),            <span class="c">#    放顶层 = 省 token + 少出错</span>
+    <span class="s">"truncated"</span>: truncated,                <span class="c"># ← 是不是还有更多（防"局部当全体"）</span>
+    <span class="s">"items"</span>: items,
+    <span class="s">"_refs"</span>: _stock_refs(items),           <span class="c"># ← 可跳转实体（给前端）</span>
+}</code></pre>
+    <div class="warn"><b>truncated 为什么重要：</b><code>q_page</code> 会多查 1 行判断"还有没有更多"。模型看到 <code>truncated=true</code> 就知道"这只是部分数据，别当成全量下结论"。没有这个字段，它会把 20 条当成全部库存。</div>
+    <div class="tip"><b>行数硬顶：</b><code>MAX_ROWS = 50</code>，模型给 <code>limit=1000</code> 也会被压到 50。工具层是最后一道成本闸门。</div>`},
+
+  thread:{t:"asyncio.to_thread · 一行代码救活并发",p:"fastapi/app/agent/workers.py:317",body:`
+    <pre><code><span class="c"># 工具内部是同步 SQLAlchemy 查询，放线程池执行，避免并发时阻塞事件循环</span>
+result = <span class="k">await</span> asyncio.to_thread(tool.invoke, args)</code></pre>
+    <h3>不这么写会怎样</h3>
+    <ul>
+      <li>直接 <code>await tool.invoke()</code> → 报错，它不是协程</li>
+      <li>直接 <code>tool.invoke()</code> → <b>阻塞整个事件循环</b>。两个专家并行时，一个在跑 SQL，另一个的时间线帧全卡住，前端表现为"卡了 800ms 然后突然蹦出 3 行"</li>
+    </ul>
+    <h3>为什么能这么干</h3>
+    <p>SQLAlchemy 同步连接在<b>线程</b>里跑是安全的（每线程独立连接）。<code>asyncio.to_thread</code> 把它丢到默认线程池，await 期间事件循环可以继续处理别的协程。</p>
+    <h3>连带的好处</h3>
+    <p><code>ContextVar</code> 会跟着 <code>to_thread</code> 传进线程 —— 所以 <code>refs.capture()</code> 在工具里（线程内）也能拿到当前请求的收集器。这是它能工作的前提。</p>
+    <div class="warn"><b>别滥用：</b>线程池默认 <code>min(32, cpu+4)</code> 个线程。如果 20 个专家同时跑 SQL，后面的会排队。真正的解法是换成 async 驱动（aiomysql），但那要重写所有工具。</div>`},
+
+  skill:{t:"技能 · 0 次 LLM 的加速通道",p:"fastapi/app/agent/skills.py:97-212",body:`
+    <h3>问题</h3>
+    <p>查"库存体检报告"要 5 个维度。派 5 个专家 = 5×(1次LLM+SQL) ≈ 3~8 秒。<br>
+    而并行跑 5 条 SQL 再拼起来 ≈ <b>几十毫秒</b>。差 100 倍。</p>
+    <h3>本质</h3>
+    <p><b>技能 = 把"几个工具的固定组合"提前写死，跳过 LLM 决策。</b></p>
+    <pre><code><span class="k">async def</span> <span class="f">skill_stock_health_report</span>(warehouse_id=<span class="n">None</span>, top=<span class="n">5</span>) -> str:
+    stock, low, over, expiring, trend = <span class="k">await</span> asyncio.gather(
+        _call(query_stock,          warehouse_id=wh, limit=<span class="n">50</span>),
+        _call(query_low_stock,      warehouse_id=wh, limit=top),
+        _call(query_over_stock,     warehouse_id=wh, limit=top),
+        _call(query_expiring_stock, days=<span class="n">30</span>, warehouse_id=wh, limit=top),
+        _call(query_io_trend,       days=<span class="n">7</span>,  warehouse_id=wh),
+    )
+    <span class="c"># ↓ 纯 Python 拼结论，不是 LLM 写的</span>
+    conclusion = <span class="s">f"库存总量 {total_qty:g}（可用 {available_qty:g}…）；低库存 {len(low_items)} 个…"</span></code></pre>
+    <h3>怎么在异步里调同步工具</h3>
+    <pre><code><span class="k">def</span> <span class="f">_raw</span>(tool_def: BaseTool):
+    <span class="k">return</span> tool_def.func      <span class="c"># ★ @tool 装饰后的对象，原始函数挂在 .func 上</span>
+
+<span class="k">async def</span> <span class="f">_call</span>(tool_def, **kwargs) -> dict:
+    <span class="k">try</span>:
+        raw = <span class="k">await</span> asyncio.to_thread(_raw(tool_def), **kwargs)   <span class="c"># 线程池并行</span>
+    <span class="k">except</span> Exception <span class="k">as</span> exc:
+        <span class="k">return</span> {<span class="s">"ok"</span>: <span class="n">False</span>, <span class="s">"message"</span>: <span class="s">f"{tool_def.name} 执行失败：{exc}"</span>}  <span class="c"># 永不抛</span></code></pre>
+    <h3>返回值：给 LLM 看的报告格式</h3>
+    <pre><code>{
+  <span class="s">"conclusion"</span>: <span class="s">"库存总量 7480…低库存 3 个…"</span>,   <span class="c"># ★ 已算好，最终回答直接用</span>
+  <span class="s">"sections"</span>:   { stock:{...}, lowStock:{...}, trend:{...} },  <span class="c"># 明细</span>
+  <span class="s">"actions"</span>:    [<span class="s">"优先补货…"</span>],                          <span class="c"># 可执行建议</span>
+  <span class="s">"failed"</span>:     [<span class="s">"query_io_trend"</span>],                       <span class="c"># 哪些子查询挂了</span>
+}</code></pre>
+    <div class="tip"><b>conclusion 是纯 f-string 拼的</b>，不是 LLM 写的。所以技能输出 100% 确定、可测试、零幻觉。5 个查询里 1 个挂了，报告照样出（记在 failed 里）。</div>
+    <h3>三层能力分工（背下来）</h3>
+    <pre><code>主管（1 次 LLM）  只做拆解 + 分派 + 汇总
+专家（1-2 次 LLM）选工具、串多轮、写摘要   → 需要判断、多步、条件复杂
+技能（0 次 LLM）  固定组合并行取数 + 拼装   → 口径固定、维度多、要快
+工具（0 次 LLM）  一条 SQL</code></pre>
+    <p><b>判断标准一句话：</b>这个需求是不是"每次都查同样几个维度"？是 → 技能。需要临场判断 → 专家。</p>`},
+
+  sql:{t:"MySQL · 数据是真的",p:"wms_stock / wms_inbound_order / wms_stock_flow …",body:`
+    <p>AI 层的价值在于数据是真的。工具里那些 SQL 才是不出错的地基。</p>
+    <h3>核心口径（记住这几条，AI 才不会答错）</h3>
+    <ul>
+      <li><b>可用量 = <code>quantity - frozen_qty</code></b>：冻结货不可出（质检/临期品必须能被锁住）</li>
+      <li><b>库存粒度 = 库位 × 商品 × 批次</b>：唯一键去重，物理上杜绝重复账</li>
+      <li><b>低库存口径 = <code>SUM(quantity) &lt; safety_stock_min</code></b>：按商品汇总，不是按库位</li>
+      <li><b>超储口径 = <code>SUM(quantity) &gt; safety_stock_max AND safety_stock_max &gt; 0</code></b></li>
+      <li><b>AI 只写草稿</b>：<code>status=0, source='ai'</code>，生效走人工审核。<b>代码里不存在任何 <code>UPDATE wms_stock</code></b></li>
+    </ul>
+    <div class="tip"><b>心智模型：</b>能力边界不是"教模型别做"，而是<b>"不给它那个按钮"</b>。这是整套系统最重要的安全设计。</div>
+    <div class="warn"><b>口径一致是第二道防线：</b>如果 <code>query_stock</code> 按仓库过滤、<code>suggest_replenishment</code> 却把所有仓库加总，两个专家就会给出"可用 40"和"可用 50"两个数。汇总模型只能如实报矛盾。工具之间的口径必须对齐。</div>`},
+
+  findings:{t:"_findings_block · token 成本控制",p:"fastapi/app/agent/supervisor.py:98-102, 437-451",body:`
+    <p>7 个专家每人返回 4000 字原始 JSON → 最终回答那次调用直接被撑爆。所以要压缩。</p>
+    <pre><code>FINDING_PER_LIMIT   = <span class="n">800</span>   <span class="c"># 每位专家最多 800 字</span>
+FINDING_TOTAL_LIMIT = <span class="n">2400</span>  <span class="c"># 所有专家合计 2400 字</span>
+
+<span class="k">def</span> <span class="f">_findings_block</span>(findings):
+    <span class="k">if not</span> findings:
+        <span class="k">return</span> <span class="s">"（本轮没有专家产出，请如实说明数据不足。）"</span>
+    chunks, total = [], <span class="n">0</span>
+    <span class="k">for</span> idx, f <span class="k">in</span> enumerate(findings, <span class="n">1</span>):
+        body = f[<span class="s">"content"</span>].strip()[:FINDING_PER_LIMIT]
+        block = <span class="s">f"### 专家{idx}：{f['label']}（{f['agent']}）\\n{body}"</span>
+        <span class="k">if</span> total + len(block) > FINDING_TOTAL_LIMIT:
+            chunks.append(<span class="s">"……（其余专家结论已省略）"</span>)   <span class="c"># ★ 明说，不静默截断</span>
+            <span class="k">break</span>
+        chunks.append(block); total += len(block)
+    <span class="k">return</span> <span class="s">"\\n\\n"</span>.join(chunks)</code></pre>
+    <h3>为什么"明说省略"而不是静默截断</h3>
+    <p>静默截断会让模型以为数据就这么多，可能得出"总共只有 3 个低库存"的错误结论。加一句"已省略"，它就知道要谨慎。</p>
+    <div class="warn"><b>一个真实的坑：</b>概念题（findings 为空）时如果也追加"（本轮没有专家产出，请如实说明数据不足）"，
+    模型会把它当成"用户要我做一次数据核查"，于是回答开头变成"本轮专家未返回任何数据，无法提供…" ——
+    用户只是问"什么是安全库存"而已。<b>给模型的每一句话都会被当作任务，兜底话术要分场景。</b></div>`},
+
+  stream:{t:"_stream_answer · 为什么是「第二次 LLM」",p:"fastapi/app/agent/supervisor.py:543-581",body:`
+    <pre><code><span class="k">async def</span> <span class="f">_stream_answer</span>(question, history, findings, timeline):
+    messages = [SystemMessage(content=ANSWER_PROMPT)]
+    messages.extend(history[-<span class="n">8</span>:])
+    messages.append(HumanMessage(content=question))
+    messages.append(HumanMessage(content=<span class="s">f"以下是专家返回的真实数据：\\n{_findings_block(findings)}"</span>))
+
+    buffer = []
+    <span class="k">try</span>:
+        llm = get_llm(streaming=<span class="n">True</span>, max_tokens=ANSWER_MAX_TOKENS)
+        <span class="k">async for</span> chunk <span class="k">in</span> llm.astream(messages):
+            text = message_text(chunk)
+            <span class="k">if</span> text:
+                buffer.append(text)
+                <span class="k">await</span> timeline._emit(<span class="s">"delta"</span>, {<span class="s">"text"</span>: text})   <span class="c"># ★ 一个 token 一帧</span>
+    <span class="k">except</span> Exception <span class="k">as</span> exc:
+        print(<span class="s">f"[answer] stream failed: {exc}"</span>)
+
+    answer = <span class="s">""</span>.join(buffer).strip()
+    <span class="k">if</span> answer: <span class="k">return</span> answer
+
+    <span class="c"># 流式失败兜底：非流式再问一次</span>
+    result = <span class="k">await</span> get_llm(max_tokens=ANSWER_MAX_TOKENS).ainvoke(messages)
+    answer = message_text(result).strip()
+    <span class="k">if not</span> answer: answer = <span class="s">"本轮未能生成有效回答，请稍后重试。"</span>
+    <span class="k">await</span> timeline._emit(<span class="s">"delta"</span>, {<span class="s">"text"</span>: answer})
+    <span class="k">return</span> answer</code></pre>
+    <h3>为什么不在专家循环里直接流式</h3>
+    <p>因为那时候还没有数据。用户会看到"好的，我来帮您查询……"然后卡住十几秒，体验更差。<b>等结论齐了，再一次性生成连贯回答</b>，边生成边吐 —— 这才是"打字机"该有的样子。</p>
+    <h3>三层兜底（很值得抄）</h3>
+    <pre><code>astream 流式  →  失败/空  →  ainvoke 非流式  →  失败/空  →  固定话术</code></pre>
+    <p><b>永远给用户一个答案，永远不留白屏。</b></p>
+    <div class="tip"><b>注意 <code>history[-8:]</code></b>：回答阶段只回看最近 8 条历史，而主管阶段看 10 条。因为回答不需要那么多上下文，省 token。</div>`},
+
+  done:{t:"done 帧 · 收尾的四件事",p:"fastapi/app/routers/chat.py:152-221",body:`
+    <pre><code>ref_items = collector.items()
+store.finish_assistant_message(assistant_id, content=answer, status=<span class="n">1</span>,
+                              agents_used=..., tool_calls=..., duration_ms=...,
+                              references_json=refs_json)      <span class="c"># ① 写回答案+统计</span>
+store.finish_run(run_id, answer=answer, status=<span class="s">"success"</span>, ...)  <span class="c"># ② 写回 run</span>
+<span class="k">if</span> ref_items:
+    <span class="k">yield</span> sse(<span class="s">"references"</span>, {<span class="s">"items"</span>: ref_items})            <span class="c"># ③ 补发引用帧</span>
+<span class="k">yield</span> sse(<span class="s">"done"</span>, {<span class="s">"messageId"</span>: ..., <span class="s">"agentsUsed"</span>: ..., ...})  <span class="c"># ④ 关流</span>
+<span class="k">return</span></code></pre>
+    <h3>finally 里的兜底同样重要</h3>
+    <pre><code><span class="k">finally</span>:
+    ticker.cancel()
+    <span class="k">if not</span> task.done(): task.cancel()
+    refs.deactivate(refs_token)          <span class="c"># ★ 一定要还原上下文</span>
+    <span class="k">if not</span> completed <span class="k">and</span> assistant_id:
+        store.touch_message_status(assistant_id, <span class="n">2</span>)   <span class="c"># 标成"已中断"</span>
+        store.finish_run(run_id, status=<span class="s">"cancelled"</span>, ...)</code></pre>
+    <div class="warn"><b>没有 <code>finally</code> 里这两行：</b>用户会看到永远转圈的消息（status 一直是 2=进行中），刷新页面也一样。异常路径的状态回写，是最容易被漏掉、也最容易被用户投诉的地方。</div>
+    <h3>三种结束状态</h3>
+    <ul>
+      <li><code>__done__</code> → status=1（正常完成）</li>
+      <li><code>__error__</code> → status=0（失败），前端显示错误气泡</li>
+      <li>断连 / 取消 → status=2（中断），run 标 cancelled</li>
+    </ul>`},
+};
+</script>
+
+<script>
+(function(){
+  const panel = document.getElementById('panel');
+  let cur = null;
+
+  function esc(s){ return s; }  // 内容已是受控 HTML
+
+  function render(k){
+    const n = NODES[k];
+    if(!n) return;
+    panel.innerHTML = `
+      <div class="detail">
+        <h2>${n.t}</h2>
+        <div class="path">${n.p}</div>
+        ${n.body}
+      </div>`;
+    panel.scrollTop = 0;
+    if(window.innerWidth < 1281) panel.scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  document.querySelectorAll('.node').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      document.querySelectorAll('.node').forEach(x=>x.classList.remove('on'));
+      el.classList.add('on');
+      cur = el.dataset.k;
+      render(cur);
+    });
+  });
+
+  // 默认打开核心节点，别让用户面对空白
+  const first = document.querySelector('.node[data-k="worker"]');
+  if(first){ first.click(); }
+})();
+</script>
+</body>
+</html>

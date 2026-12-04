@@ -1,0 +1,50 @@
+# Java / Maven
+springboot/target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Python
+fastapi/.venv/
+fastapi/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Vue
+vue/node_modules/
+vue/dist/
+vue/.vite/
+npm-debug.log*
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# OS
+Thumbs.db
+.DS_Store
+
+# 运行产物
+*.log
+logs/
+backup_wms_*.sql
+fastapi/data/kb_idf.json
+
+# 演示与录屏素材（含浏览器 profile，体积大且无源码价值）
+demos/
+
+# GitNexus 本地索引入库
+.gitnexus/
+
+# 密钥（.env.example 必须保留）
+.env
+.env.*
+!.env.example
+
+# 本地绝对路径与工具缓存
+.mnemon/
+*.bak-*

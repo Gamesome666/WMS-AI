@@ -1,0 +1,93 @@
+# WMS 专用 Milvus 单机栈（独立端口/独立 volume，不影响本机其它 Milvus 部署）
+# 端口：etcd 12379 | minio 19000/19001 | milvus 29530(gRPC)/29091(健康检查) | attu 13000
+# 启动：docker compose -f docker/milvus/docker-compose.yml up -d
+# 停止：docker compose -f docker/milvus/docker-compose.yml down
+name: wms-milvus
+
+services:
+  etcd:
+    container_name: wms-etcd
+    image: quay.io/coreos/etcd:v3.5.18
+    command: >
+      etcd
+      -advertise-client-urls=http://127.0.0.1:12379
+      -listen-client-urls=http://0.0.0.0:12379
+      --data-dir=/etcd
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - etcd-data:/etcd
+    ports:
+      - "12379:12379"
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:12379", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    container_name: wms-minio
+    image: minio/minio:latest
+    command: minio server /minio_data --address ":19000" --console-address ":19001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/minio_data
+    ports:
+      - "19000:19000"
+      - "19001:19001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:19000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  milvus:
+    container_name: wms-milvus-standalone
+    image: milvusdb/milvus:v2.5.3
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:12379
+      MINIO_ADDRESS: minio:19000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    volumes:
+      - milvus-data:/var/lib/milvus
+    ports:
+      - "29530:19530"
+      - "29091:9091"
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      start_period: 120s
+      retries: 10
+
+  # 可选：可视化（镜像已在本机）。不需要就 docker compose stop attu
+  attu:
+    container_name: wms-attu
+    image: zilliz/attu:latest
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "13000:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    profiles: ["gui"]
+
+volumes:
+  etcd-data:
+  minio-data:
+  milvus-data:
